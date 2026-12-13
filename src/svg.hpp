@@ -1136,7 +1136,8 @@ namespace SVG {
              *  a convex polygon
              */
             std::vector<Point> ret;
-            for (double degree = 0; degree < 360; degree += 360/n) {
+            for (int i = 0; i < n; i++) {
+                const double degree = 360.0 * i / n;
                 ret.push_back(Point(
                     a + radius * cos(degree * (PI/180)), // 1 degree = pi/180 radians
                     b + radius * sin(degree * (PI/180))
