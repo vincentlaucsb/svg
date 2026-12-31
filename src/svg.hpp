@@ -51,6 +51,7 @@
 #include <sstream> // stringstream
 #include <iomanip> // setprecision
 #include <iterator>
+#include <locale>
 #include <memory>
 #include <stdexcept>
 #include <type_traits> // is_base_of
@@ -88,7 +89,8 @@ namespace SVG {
         Line,
         Rect,
         Circle,
-        Polygon
+        Polygon,
+        Polyline
     };
 
     /** Return the native SVG tag name for a built-in kind, or an empty string for Custom. */
@@ -110,6 +112,7 @@ namespace SVG {
             case ElementKind::Rect: return "rect";
             case ElementKind::Circle: return "circle";
             case ElementKind::Polygon: return "polygon";
+            case ElementKind::Polyline: return "polyline";
             case ElementKind::Custom: return "";
         }
         return "";
@@ -786,6 +789,8 @@ namespace SVG {
 
     inline std::string to_string(const double& value);
     inline std::string to_string(const Point& point);
+    /** Format space-separated x,y pairs with a fixed number of decimal places. */
+    inline std::string to_string(const std::vector<Point>& points, int precision = 1);
     /** Return the serialized CSS color token. */
     inline std::string to_string(const Color& color);
     inline std::string to_string(const std::map<std::string, AttributeMap>& css, const size_t indent_level=0);
@@ -1159,6 +1164,18 @@ namespace SVG {
     inline std::string to_string(const Point& point) {
         /** Return a string representation of a point as "x,y" */
         return to_string(point.first) + "," + to_string(point.second);
+    }
+
+    inline std::string to_string(const std::vector<Point>& points, int precision) {
+        if (precision < 0) throw std::invalid_argument("Point precision must be non-negative");
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out << std::fixed << std::setprecision(precision);
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (i) out << ' ';
+            out << points[i].first << ',' << points[i].second;
+        }
+        return out.str();
     }
 
     inline std::string to_string(const Color& color) {
@@ -3022,9 +3039,19 @@ namespace SVG {
             /** Start line at (x, y)
              *  This function overwrites the current path if it exists
              */
-            this->set_attr("d", "M " + std::to_string(x) + " " + std::to_string(y));
-            this->x_start = x;
-            this->y_start = y;
+            this->set_attr("d", begin_subpath(x, y));
+        }
+
+        /** Begin a new subpath without discarding earlier commands. */
+        template<typename T>
+        inline void move_to(T x, T y) {
+            auto& data = this->mutable_attrs()["d"];
+            if (!data.empty()) data += ' ';
+            data += begin_subpath(x, y);
+        }
+
+        inline void move_to(Point coord) {
+            this->move_to(coord.first, coord.second);
         }
 
         template<typename T>
@@ -3050,12 +3077,26 @@ namespace SVG {
             this->line_to(x_start, y_start);
         }
 
+        /** Close the current subpath with SVG's closepath command. */
+        inline void close() {
+            if (!this->has_attr("d")) return;
+            auto& data = this->mutable_attrs()["d"];
+            if (!data.empty() && data.back() != 'Z' && data.back() != 'z') data += " Z";
+        }
+
     protected:
         std::unique_ptr<Element> clone_element_impl() const override {
             return clone_as<Path>();
         }
 
     private:
+        template<typename T>
+        std::string begin_subpath(T x, T y) {
+            x_start = x;
+            y_start = y;
+            return "M " + std::to_string(x) + " " + std::to_string(y);
+        }
+
         double x_start = 0;
         double y_start = 0;
     };
@@ -3227,6 +3268,36 @@ namespace SVG {
         std::unique_ptr<Element> clone_element_impl() const override { return clone_as<Polygon>(); }
     };
 
+    class Polyline : public Element {
+    public:
+        static constexpr ElementKind static_kind = ElementKind::Polyline;
+        Polyline() = default;
+        using Element::Element;
+        ElementKind kind() const override { return static_kind; }
+
+        /** Connect points in order, using one decimal place by default. */
+        explicit Polyline(const std::vector<Point>& points, int precision = 1) {
+            this->set_attr("points", to_string(points, precision));
+        }
+
+        Element::BoundingBox get_bbox() const override {
+            // Measure the serialized coordinates, including any later edits via set_attr().
+            auto points = this->get_attr("points");
+            std::replace(points.begin(), points.end(), ',', ' ');
+            std::istringstream input(points);
+            input.imbue(std::locale::classic());
+            auto bounds = Element::get_bbox();
+            double x, y;
+            while (input >> x >> y) {
+                bounds = bounds + BoundingBox(x, x, y, y);
+            }
+            return include_stroke_width(bounds);
+        }
+
+    protected:
+        std::unique_ptr<Element> clone_element_impl() const override { return clone_as<Polyline>(); }
+    };
+
     inline Element::BoundingBox Text::get_bbox() const {
         if (content.empty()) {
             const auto x = get_attr<double>("x", 0) + get_attr<double>("dx", 0);
@@ -3359,6 +3430,7 @@ namespace SVG {
                std::is_same<T, Use>::value || std::is_same<T, Path>::value ||
                std::is_same<T, Line>::value || std::is_same<T, Rect>::value ||
                std::is_same<T, Circle>::value || std::is_same<T, Polygon>::value ||
+               std::is_same<T, Polyline>::value ||
                std::is_same<T, Defs>::value || std::is_same<T, Symbol>::value ||
                std::is_same<T, LinearGradient>::value || std::is_same<T, RadialGradient>::value ||
                std::is_same<T, detail::Stop>::value;
