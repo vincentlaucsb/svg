@@ -78,6 +78,20 @@ TEST_CASE("shape bbox includes visible stroke width", "[layout]") {
     REQUIRE(bbox.y2 == Approx(22));
 }
 
+TEST_CASE("Polyline bounds follow the current points and visible stroke", "[layout]") {
+    SVG::SVG root;
+    root.add_child<SVG::Polyline>(std::vector<SVG::Point>{});
+    auto* line = root.add_child<SVG::Polyline>(
+        std::vector<SVG::Point>{{2, 5}, {-4, 9}, {8, -2}});
+    line->set_attr("stroke", "blue").set_attr("stroke-width", 2);
+    root.autoscale(SVG::NO_MARGINS);
+    REQUIRE(root.get_attr("viewBox") == "-5.0 -3.0 14.0 13.0");
+
+    line->set_attr("points", "10,20 20,30");
+    root.autoscale(SVG::NO_MARGINS);
+    REQUIRE(root.get_attr("viewBox") == "9.0 19.0 12.0 12.0");
+}
+
 TEST_CASE("stroke width without a visible stroke does not affect bbox", "[layout]") {
     SVG::Circle circle(10, 20, 5);
     circle.set_attr("stroke-width", 8);

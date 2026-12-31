@@ -92,6 +92,55 @@ TEST_CASE("Doubles serialize to one decimal place", "[render]") {
     REQUIRE(std::string(root) == correct);
 }
 
+TEST_CASE("Polylines serialize ordered point pairs and retain their type when cloned", "[render]") {
+    SVG::SVG root;
+    const std::vector<SVG::Point> points{{-1.25, 3.5}, {4, 2}, {4, 2}};
+    auto* line = root.add_child<SVG::Polyline>(points, 2, SVG::Attrs{{"fill", "none"}});
+    line->set_attr("stroke", "var(--line)");
+
+    const std::string expected =
+        "<polyline fill=\"none\" points=\"-1.25,3.50 4.00,2.00 4.00,2.00\" stroke=\"var(--line)\" />";
+    REQUIRE(std::string(*line) == expected);
+    REQUIRE(std::string(root).find(expected) != std::string::npos);
+    auto copy = root.clone_element();
+    REQUIRE(copy->get_children<SVG::Polygon>().empty());
+    auto lines = copy->get_children<SVG::Polyline>();
+    REQUIRE(lines.size() == 1);
+    REQUIRE(std::string(*lines.front()) == expected);
+}
+
+TEST_CASE("Point lists support empty input and configurable decimal places", "[render]") {
+    const std::vector<SVG::Point> points{{1.125, -2.75}};
+    REQUIRE(SVG::to_string(points) == SVG::to_string(points.front()));
+    REQUIRE(SVG::to_string(points, 0) == "1,-3");
+    REQUIRE(SVG::to_string(points, 3) == "1.125,-2.750");
+    REQUIRE_THROWS_AS(SVG::to_string(points, -1), std::invalid_argument);
+    REQUIRE(SVG::Polyline(points).get_attr("points") == SVG::to_string(points));
+    REQUIRE(std::string(SVG::Polyline(std::vector<SVG::Point>{})) == "<polyline points=\"\" />");
+}
+
+TEST_CASE("Path moves start new subpaths while start replaces the path", "[render]") {
+    SVG::Path path;
+    path.close();
+    REQUIRE_FALSE(path.has_attr("d"));
+    path.move_to(0, 1);
+    path.line_to(2, 3);
+    path.move_to(4, 5);
+    path.line_to(6, 7);
+    path.close();
+    path.close();
+    REQUIRE(path.get_attr("d") == "M 0 1 L 2 3 M 4 5 L 6 7 Z");
+    path.start(8, 9);
+    REQUIRE(path.get_attr("d") == "M 8 9");
+
+    const SVG::Point origin{1.5, 3.5};
+    path.move_to(origin);
+    path.line_to(2, 4);
+    path.to_origin();
+    const std::string coords = std::to_string(origin.first) + " " + std::to_string(origin.second);
+    REQUIRE(path.get_attr("d") == "M 8 9 M " + coords + " L 2 4 L " + coords);
+}
+
 TEST_CASE("Text serializes content between tags", "[render]") {
     SVG::SVG root;
     root.add_child<SVG::Text>(10, 20, "Workout");

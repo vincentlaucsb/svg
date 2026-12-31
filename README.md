@@ -93,6 +93,25 @@ root.autoscale(options);
 
 ## Higher-Level Workflows
 
+### Connected Points
+
+Pass a vector of points to `Polyline` to draw an open line. Set `fill` to `none` for a sparkline.
+
+```cpp
+SVG::SVG root;
+const std::vector<SVG::Point> points{{0, 12}, {10, 4.25}, {20, 8}, {30, 2}};
+root.add_child<SVG::Polyline>(points, 2)
+    ->set_attr("fill", "none")
+    .set_attr("stroke", "steelblue")
+    .set_attr("stroke-width", 1);
+root.autoscale();
+```
+
+The optional second argument sets the number of decimal places (default 1).
+`SVG::to_string(points, 2)` produces the same `points` attribute value for reuse.
+For a path with gaps, use `Path::move_to` to begin each subpath and `line_to` to extend it.
+`close()` closes the current subpath, while `start()` replaces the entire path.
+
 ### Typed CSS Variables and Classes
 
 Use `set_vars()` and `SVG::Classes` when a drawing has reusable theme tokens or repeated class names. Variable names are normalized with a leading `--`, class selectors can be built without hand-writing `"."`, and `vars.format()` is useful for CSS expressions that combine several variables.
